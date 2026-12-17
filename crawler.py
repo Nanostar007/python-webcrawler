@@ -12,6 +12,7 @@ import json
 import random
 import re
 import time
+from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 from urllib.parse import urljoin, urlparse, parse_qsl
@@ -80,6 +81,7 @@ class StealthCrawler:
         self.results = {}          # url -> {"status": int, "title": str, "forms": [...], "params": [...]}
         self.queue = [(base_url, 0)]
         self.lock = Lock()
+        self.counter = 0
         self.session_pool = [self._new_session() for _ in range(threads)]
 
         # Robots handling (optional compliance to avoid tripping defenders)
@@ -204,12 +206,16 @@ class StealthCrawler:
             if depth > self.max_depth or not self._in_scope(url) or not self._robots_ok(url):
                 continue
 
+            with self.lock:
+                self.counter += 1
+                count = self.counter
+
             resp, err = self._fetch(url, session)
             if err or resp is None:
-                print(f"[!] {url} -> {err}")
+                print(f"[!] {count} {url} -> {err}")
                 continue
 
-            print(f"[+] {resp.status_code} {url}")
+            print(f"[+] {count} {resp.status_code} {url}")
             ctype = resp.headers.get("Content-Type", "")
             entry = {"status": resp.status_code,
                      "title": "", "forms": [], "emails": [], "params": []}
@@ -239,7 +245,10 @@ class StealthCrawler:
                 f.result()
         return self.results
 
-    def save(self, path="crawl_results.json"):
+    def save(self, path=None):
+        if path is None:
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            path = f"crawl_results_{timestamp}.json"
         with open(path, "w") as f:
             json.dump(self.results, f, indent=2)
         print(f"[*] {len(self.results)} URLs saved to {path}")
