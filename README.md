@@ -104,51 +104,5 @@ This project is licensed under the GNU General Public License v3.0.
 
 https://github.com/Nanostar007/python-webcrawler/
 
-## .gitignore
-
-```gitignore
-# --- Python ---
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-
-# --- Virtual environments ---
-.venv/
-venv/
-env/
-ENV/
-
-# --- Distribution / packaging ---
-build/
-dist/
-*.egg-info/
-*.egg
-pip-wheel-metadata/
-
-# --- Tool output / results ---
-crawl_results.json
-*.log
-hydra_hits.txt
-recovered.txt
-*.session
-
-# --- IDEs / editors ---
-.idea/
-.vscode/
-*.swp
-*.swo
-
-# --- OS junk ---
-.DS_Store
-Thumbs.db
-desktop.ini
-
-# --- Wordlists / sensitive data ---
-wordlists/
-*.txt.gz
-passwords*.txt
-users*.txt
-```
 
 Have fun...
