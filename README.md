@@ -108,12 +108,10 @@ Full crawl with conservative pacing and scope rules:
 
 python crawler_enhanced.py https://example.com --depth 3 --threads 4 \
     --allow "/(blog|docs)/" --deny "/(tag|author)/"
+````
+
 Crawl through a proxy pool with JavaScript rendering:
-
-````bash
-
-
-
+````
 python crawler_enhanced.py https://example.com --depth 2 --js --proxies proxies.txt
 
 ````
