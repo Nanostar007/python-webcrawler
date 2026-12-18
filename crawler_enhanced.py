@@ -17,8 +17,8 @@ Features:
   - Optional Playwright JS rendering for link-sparse pages
 
 Usage:
-  python stealth_crawler.py https://example.com --depth 3 --threads 6
-  python stealth_crawler.py https://example.com --js --proxies proxies.txt \
+  python crawler_enhanced.py https://example.com --depth 3 --threads 6
+  python crawler_enhanced.py https://example.com --js --proxies proxies.txt \
       --allow "/(blog|docs)/" --deny "/(tag|author)/"
 """
 
@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import logging
+import math
 import random
 import re
 import socket
@@ -37,7 +38,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from urllib.parse import urljoin, urlparse, parse_qsl, urlencode, urlunparse
+from urllib.parse import urljoin, urlparse, parse_qsl, urlencode, urlunparse, unquote
 
 # --- optional backends -----------------------------------------------------
 try:
@@ -97,7 +98,7 @@ log = logging.getLogger("crawler")
 def human_delay(base_min, base_max, page_size=0):
     mu = (base_min + base_max) / 2.0
     sigma = 0.6
-    delay = random.lognormvariate(__import__("math").log(mu), sigma)
+    delay = random.lognormvariate(math.log(mu), sigma)
     delay = max(base_min, min(delay, base_max * 3))
     # reading delay proportional to page size, capped
     delay += min(page_size / 200_000, 4.0) * random.uniform(0.5, 1.5)
@@ -132,11 +133,10 @@ class TokenBucket:
 def normalize(url):
     p = urlparse(url)
     path = p.path or "/"
-    # collapse duplicate slashes, resolve /./ and /../
+    # collapse duplicate slashes
     path = re.sub(r"/{2,}", "/", path)
     # percent-decode double-encoding safely
     try:
-        from urllib.parse import unquote
         norm = unquote(unquote(path))
         if norm != path and ".." not in norm:
             path = norm
@@ -160,8 +160,7 @@ class Fetcher:
         self.timeout = timeout
         self.backend = ("curl_cffi" if HAVE_CURL_CFFI
                         else "httpx" if HAVE_HTTPX else "none")
-        if self.backend == "curl_cffi":
-            self._proxy = random.choice(self.proxies) if self.proxies else None
+        self._proxy = random.choice(self.proxies) if self.proxies else None
 
     def new_session(self, ua):
         headers = dict(random.choice(HEADER_SETS))
@@ -188,8 +187,6 @@ class Fetcher:
     def get(self, session, url, referer=None):
         if referer:
             session.headers["Referer"] = referer
-        if self.backend == "curl_cffi":
-            return session.get(url)
         return session.get(url)
 
 
@@ -261,10 +258,11 @@ class StealthCrawler:
         self.sitemaps = []
         self._load_robots()
 
-        # persistent state
-        self.db = sqlite3.connect(state_db)
+        # persistent state (thread-safe: shared connection + lock)
+        self.db = sqlite3.connect(state_db, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS visited (url TEXT PRIMARY KEY)")
         self.db.commit()
+        self.db_lock = threading.Lock()
         for (u,) in self.db.execute("SELECT url FROM visited"):
             self.visited.add(u)
         self._load_cookies()
@@ -439,7 +437,6 @@ class StealthCrawler:
             data["emails"].update(re.findall(
                 r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}", text))
 
-        # Link: header pagination/discovery
         return data
 
     # -- worker ---------------------------------------------------------------
@@ -453,8 +450,9 @@ class StealthCrawler:
                 if url in self.visited:
                     continue
                 self.visited.add(url)
-                self.db.execute("INSERT OR IGNORE INTO visited VALUES (?)", (url,))
-                self.db.commit()
+                with self.db_lock:
+                    self.db.execute("INSERT OR IGNORE INTO visited VALUES (?)", (url,))
+                    self.db.commit()
 
             if depth > self.max_depth or not self._in_scope(url):
                 continue
@@ -519,7 +517,8 @@ class StealthCrawler:
             futures = [pool.submit(self._worker, s) for s in sessions]
             for f in as_completed(futures):
                 f.result()
-        self.db.commit()
+        with self.db_lock:
+            self.db.commit()
         if self.renderer:
             self.renderer.close()
         return self.results
