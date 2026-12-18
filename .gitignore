@@ -40,3 +40,9 @@ wordlists/
 *.txt.gz
 passwords*.txt
 users*.txt
+
+
+crawl_state.db
+crawl.log
+crawl.log.*
+cookies.json
